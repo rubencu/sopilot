@@ -1,0 +1,7 @@
+interface:
+  display_name: "SOPilot"
+  short_description: "Run workflow skills under SOP control"
+  default_prompt: "Use $sopilot workflow-skill-name, replacing workflow-skill-name with the target workflow skill."
+
+policy:
+  allow_implicit_invocation: false

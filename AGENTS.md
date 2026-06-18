@@ -1,44 +1,81 @@
-# AGENTS.md - SOPilot Agent Instructions
+# AGENTS.md - SOPilot Runtime Guidance
 
-SOPilot is an agent-facing runtime controller for workflow-oriented Agent Skills.
+SOPilot is for agents running workflow-oriented Agent Skills. It keeps an explicitly selected workflow skill in control for the current invocation while still allowing normal tools and helper skills inside the active workflow step.
 
-## Product Intent
+## When To Use SOPilot
 
-Users should be able to ask an agent to run a workflow skill under SOP control in natural language. The agent should handle SOPilot's bundled script as the deterministic implementation detail.
+Use SOPilot only when the user explicitly invokes it or clearly asks to run a workflow skill under SOPilot control, for example:
 
-## Design Rules
+```text
+$sopilot workflow-skill-name
+```
 
-- Keep contract injection host-neutral and source-neutral.
-- Do not couple SOPilot to any skill generator, SOP source, or provider-specific workflow package.
-- Treat Codex as one adapter and optional package target, not the product identity.
-- Add host-specific behavior behind adapters.
-- Prefer machine-readable `--json` output for agent-driven execution.
-- Default to runtime activation, not permanent skill mutation.
-- Do not ask humans to run commands when the agent can run them safely.
-- Keep README content user/product-oriented and keep operational agent guidance here or in `skills/sopilot/SKILL.md`.
+Do not activate SOPilot implicitly for ordinary skill use. Plain `$workflow-skill-name` should behave exactly like the host agent normally runs that skill.
 
-## Repository Shape
+## Runtime Activation
 
-- `skills/sopilot/contracts/workflow-skill-orchestration.md` contains the host-neutral workflow contract.
-- `skills/sopilot/scripts/sopilot.py` is the deterministic activation and wrapping helper used by agents.
-- `skills/sopilot/SKILL.md` teaches a host agent how to keep a target workflow in control at runtime.
+When SOPilot is invoked:
 
-## Validation
+1. Read `skills/sopilot/SKILL.md`.
+2. Run the bundled activation helper for the requested target workflow skill:
 
-Run these checks after changing the wrapper or skill metadata:
+   ```bash
+   python3 skills/sopilot/scripts/sopilot.py activate workflow-skill-name --json
+   ```
+
+   If running from the repository root is easier, `python3 scripts/sopilot.py activate workflow-skill-name --json` is equivalent.
+3. Read the `contract_path` and `skill_path` returned by the helper.
+4. Execute the target workflow skill under SOPilot's orchestration contract.
+
+The `activate` command is read-only. It resolves the target skill and tells the agent which files to load; it does not rewrite, wrap, or reinstall the target skill.
+
+## Active Workflow Rules
+
+While SOPilot is active:
+
+- The target workflow skill owns phase order, step advancement, checkpoints, stop conditions, and artifacts.
+- User replies at workflow prompts are workflow input, even if they look like a different task.
+- Do not switch workflows unless the user explicitly asks to pause, cancel, stop, or switch away.
+- Other tools and skills may be used only as delegated subroutines inside the current workflow step.
+- Delegated tools or skills must not advance the workflow step, change the objective, or bypass user-confirmation gates.
+
+If the target workflow asks for missing inputs, ask for those inputs and wait. Do not reinterpret the user's answer as a new standalone objective unless they explicitly end or switch the active workflow.
+
+## Missing Or Ambiguous Targets
+
+If the requested target skill cannot be found, tell the user which skill name could not be resolved and ask for either:
+
+- the correct installed skill name
+- a path to a skill directory
+- a path to a `SKILL.md` file
+
+If multiple possible target skills match, ask the user which one to use before continuing.
+
+## Advanced Mutation Commands
+
+SOPilot includes `wrap` and `install` utilities for agents or maintainers that need materialized wrapped copies:
+
+```bash
+python3 scripts/sopilot.py wrap /path/to/skills --output-dir ./wrapped-skills --json
+python3 scripts/sopilot.py install /path/to/skills --json
+```
+
+Do not use these commands during normal runtime activation. They write files and are intended only for explicit migration, packaging, or host-adapter testing.
+
+## Repository Map
+
+- `skills/sopilot/SKILL.md`: the Agent Skill instructions an agent loads when `$sopilot` is invoked.
+- `skills/sopilot/contracts/workflow-skill-orchestration.md`: the workflow-control contract applied to the target skill.
+- `skills/sopilot/scripts/sopilot.py`: the implementation used by agents to resolve, activate, wrap, or install workflow skills.
+- `scripts/sopilot.py`: a repository-root convenience wrapper around the skill script.
+
+## Maintaining SOPilot
+
+When changing the SOPilot skill or helper script, keep runtime behavior host-neutral unless the change belongs behind an adapter. Preserve the read-only default for `activate`; permanent skill mutation should remain opt-in through explicit advanced commands.
+
+Basic validation:
 
 ```bash
 python3 -m py_compile skills/sopilot/scripts/sopilot.py scripts/sopilot.py
 python3 /home/rubencu/.codex/skills/.system/skill-creator/scripts/quick_validate.py skills/sopilot
 ```
-
-Also smoke-test runtime activation and both advanced JSON paths with a tiny sample skill:
-
-```bash
-python3 scripts/sopilot.py activate /tmp/sample-skills/demo-workflow --json
-python3 scripts/sopilot.py install /tmp/sample-skills --dest /tmp/sopilot-dest --adapter codex --json
-python3 scripts/sopilot.py wrap /tmp/sample-skills --adapter none --output-dir /tmp/sopilot-wrapped --json
-```
-
-Refresh the installed `$sopilot` helper only when testing local Codex behavior.
-Runtime continuation rules must remain in `skills/sopilot/SKILL.md` as well as the contract file; the loaded skill body is what keeps control-flow rules active across turns.
